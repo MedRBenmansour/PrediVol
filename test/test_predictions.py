@@ -35,7 +35,9 @@ def test_valeur_de_reference(client):
 
 def test_structure_de_la_reponse(client):
     p = predire(client, VOL)[0]
-    assert set(p) == {"retard_prevu_min", "borne_basse_min", "borne_haute_min", "risque"}
+    assert set(p) == {"retard_prevu_min", "borne_basse_min", "borne_haute_min", "risque",
+                      "proba_gros_retard", "signale_gros_retard"}       # 2 champs ajoutés au Jalon 3
+    assert 0 <= p["proba_gros_retard"] <= 1
     assert p["borne_basse_min"] <= p["retard_prevu_min"] <= p["borne_haute_min"]
     assert p["risque"] in {"faible", "modéré", "élevé"}
 

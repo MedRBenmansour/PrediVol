@@ -57,6 +57,13 @@ def jours_jusqu_ferie(jour: date) -> float:
     return float(min(ecart, 15))
 
 
+def niveau_risque(retard: float, borne_haute: float | None) -> str:
+    """Faible si le vol arrive en avance, élevé si 15 min de retard ou plus (ou une borne haute d'au moins 60 min)."""
+    if retard >= 15 or (borne_haute is not None and borne_haute >= 60):
+        return "élevé"
+    return "modéré" if retard >= 0 else "faible"
+
+
 def vols_vers_dataframe(vols: list[Vol]) -> pd.DataFrame:
     """Transforme les vols reçus par l'API en tableau avec les colonnes attendues par le modèle."""
     lignes = []
@@ -79,3 +86,9 @@ def vols_vers_dataframe(vols: list[Vol]) -> pd.DataFrame:
                                              "Distance_type", "Manufacturer", "Model")]
     d[num] = d[num].astype("float64")          # valeur absente = NaN, que le modèle sait gérer
     return d
+
+def proba_gros_retard(modele_pyfunc, classificateur, donnees: pd.DataFrame) -> np.ndarray:
+    """Probabilité d'un retard de 60 min ou plus, avec les mêmes variables que le modèle de régression."""
+    pm = modele_pyfunc.unwrap_python_model()
+    X = pm.ajouter_variables(donnees[pm.entree])[pm.variables_modele]
+    return classificateur.predict_proba(X)[:, 1]

@@ -3,11 +3,15 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+import gradio as gr
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.model_loader import charger_modele, infos_modele, obtenir_modele
-from app.utils import Vol, vols_vers_dataframe
+from app.explication import expliquer as expliquer_vol
+from app.interface import creer_interface
+from app.model_loader import (charger_classificateur, charger_modele, infos_modele, obtenir_classificateur,
+                              obtenir_modele)
+from app.utils import Vol, niveau_risque, proba_gros_retard, vols_vers_dataframe
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("predivol")
@@ -20,6 +24,11 @@ async def demarrage(app: FastAPI):
         log.info("Modèle chargé : %s", infos_modele().get("source"))
     except Exception as e:                     # l'API démarre quand même : /ready dira que le modèle manque
         log.error("Modèle non chargé : %s", e)
+    try:
+        if charger_classificateur() is not None:
+            log.info("Classificateur des gros retards chargé")
+    except Exception as e:
+        log.error("Classificateur non chargé : %s", e)
     yield
 
 
@@ -37,6 +46,12 @@ class Prediction(BaseModel):
     borne_basse_min: float | None = None
     borne_haute_min: float | None = None
     risque: str
+    proba_gros_retard: float | None = None     # probabilité d'un retard ≥ 60 min (classificateur)
+    signale_gros_retard: bool | None = None    # True si le vol fait partie des 10 % les plus à risque
+    facteurs: dict | None = None               # seulement avec ?expliquer=true
+
+
+MAX_VOLS_EXPLIQUES = 20               # SHAP prend environ 1 s par vol
 
 
 class Reponse(BaseModel):
@@ -56,28 +71,43 @@ def ready():
     """Le modèle est chargé et prêt à prédire."""
     if obtenir_modele() is None:
         raise HTTPException(status_code=503, detail="Modèle non chargé")
-    return {"statut": "prêt", **infos_modele()}
+    classif, info = obtenir_classificateur()
+    return {"statut": "prêt", **infos_modele(), "classificateur_gros_retards": bool(classif is not None),
+            "seuil_signalement": info.get("seuil_signalement")}
 
 
-@app.post("/predict", response_model=Reponse)
-def predict(requete: Requete):
+@app.post("/predict", response_model=Reponse, response_model_exclude_none=True)
+def predict(requete: Requete,
+            expliquer: bool = Query(False, description="Ajouter les facteurs SHAP de chaque vol (20 vols au plus)")):
     """Envoie un ou plusieurs vols et reçoit le retard prévu (minutes) et sa fourchette."""
     modele = obtenir_modele()
     if modele is None:
         raise HTTPException(status_code=503, detail="Modèle non chargé")
+    if expliquer and len(requete.vols) > MAX_VOLS_EXPLIQUES:
+        raise HTTPException(status_code=422, detail=f"expliquer=true : {MAX_VOLS_EXPLIQUES} vols au plus par requête")
     debut = time.perf_counter()
     try:
-        sortie = modele.predict(vols_vers_dataframe(requete.vols))
+        donnees = vols_vers_dataframe(requete.vols)
+        sortie = modele.predict(donnees)
+        facteurs = [expliquer_vol(modele, donnees.iloc[[i]]) for i in range(len(donnees))] if expliquer else None
+        classif, info = obtenir_classificateur()
+        probas = proba_gros_retard(modele, classif, donnees) if classif is not None else None
     except Exception as e:
         log.exception("Erreur de prédiction")
         raise HTTPException(status_code=500, detail=f"Erreur de prédiction : {e}") from e
     predictions = []
-    for _, ligne in sortie.iterrows():
+    for i, (_, ligne) in enumerate(sortie.iterrows()):
         retard = float(ligne["retard_prevu_min"])
         haut = float(ligne["borne_haute_min"]) if "borne_haute_min" in ligne else None
-        risque = "élevé" if retard >= 15 or (haut is not None and haut >= 60) else "modéré" if retard >= 0 else "faible"
+        risque = niveau_risque(retard, haut)
         predictions.append(Prediction(retard_prevu_min=retard, risque=risque, borne_haute_min=haut,
-                                      borne_basse_min=float(ligne["borne_basse_min"]) if "borne_basse_min" in ligne else None))
+                                      borne_basse_min=float(ligne["borne_basse_min"]) if "borne_basse_min" in ligne else None,
+                                      proba_gros_retard=round(float(probas[i]), 3) if probas is not None else None,
+                                      signale_gros_retard=bool(probas[i] >= info["seuil_signalement"]) if probas is not None else None,
+                                      facteurs=facteurs[i] if facteurs else None))
     duree = (time.perf_counter() - debut) * 1000
     log.info("%d vol(s) prédit(s) en %.1f ms", len(predictions), duree)
     return Reponse(predictions=predictions, modele=infos_modele().get("source", ""), duree_ms=round(duree, 1))
+
+# Interface web pour les planificateurs : http://localhost:8080/ui
+app = gr.mount_gradio_app(app, creer_interface(), path="/ui", footer_links=[])

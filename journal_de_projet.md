@@ -25,6 +25,18 @@ Réglages (recherche aléatoire du Jalon 2, section 25) : loss = absolute_error,
 | 25 nov. | Relecture du README par le 2e membre de l'équipe, sur un autre poste | Vérifier que le projet se relance sans aide (checklist 5.3) ; README complété |
 | 25 nov. | Ajout d'un 6e test : temps de réponse < 1 s | Vérifier automatiquement le critère de latence |
 | 25 nov. | Ajout de `test_predictions.py` (19 tests) | Vérifier que les prédictions sont correctes, stables et réagissent dans le bon sens (météo), et que les cas limites sont gérés |
+| 2 déc. | Pas de mise en ligne sur Hugging Face | Un espace Docker y demande maintenant un abonnement payant ; démonstration en local avec Docker |
+| 9 déc. | Interface web Gradio montée dans l'API sur /ui (au lieu de Streamlit) | Un seul conteneur, un seul port, le même modèle et la même préparation que /predict ; c'est le « tableau de bord » prévu au Jalon 2 |
+| 9 déc. | SHAP : valeurs de Shapley exactes par famille de variables (9 familles), calculées nous-mêmes | shap.TreeExplainer ne gère pas les variables catégorielles natives de notre gradient boosting : la somme des contributions ne donnait pas la prédiction. Avec 9 familles, on peut tester les 512 combinaisons (50 vols de référence, environ 1 s) et la somme est exacte |
+| 9 déc. | SHAP en option dans /predict (`?expliquer=true`, 20 vols au plus) | Le contrat demande des prédictions rapides ; l'explication prend environ 1 s par vol |
+| 9 déc. | Le formulaire demande les températures min. et max. | Sans elles, le modèle voit mal la neige (tempête DEN → XNA : −0,4 min sans, +31 min avec) |
+| 9 déc. | 5 tests de plus (`test_explication.py`), 30 au total | Vérifier /ui, la propriété base + contributions = prédiction et l'effet d'une tempête |
+| 9 déc. | Classificateur des gros retards (≥ 60 min) : HistGradientBoostingClassifier entraîné sur 2,3 millions de vols des jours d'entraînement (notebook, section 33) | Demande de l'enseignante. Capture test : 31,5 % (régression) → 35,0 %. La cible de 36 % n'est atteinte qu'en validation (36,05 % avec une combinaison de 2 classificateurs + q90, 35,2 % sur le test) |
+| 9 déc. | On garde le classificateur seul (seuil 60 min) dans l'API : champs `proba_gros_retard` et `signale_gros_retard` (10 % des vols les plus à risque, seuil 0,1415) | La combinaison n'apporte que 0,2 point pour trois modèles ; les probabilités sont bien calibrées |
+| 9 déc. | Plus de vols pour entraîner le classificateur (2,3 M au lieu de 837 000) | Les gros retards sont rares (6,9 %) : passer de 837 000 à 2,3 M de vols fait gagner 1,3 point. On reste sur les jours d'entraînement (pas de fuite) |
+| 9 déc. | Test sud → nord (section 34) : MAE sur le nord 23,05 min (modèle SUD) contre 21,26 (modèle NORD), +8,4 % ; jours de neige 31,19 contre 27,44, moins bon que le naïf (29,29) | Les données américaines servent de substitut seulement si des aéroports enneigés sont dans l'entraînement (c'est le cas du modèle final) |
+| 9 déc. | /ui : jauge de probabilité de gros retard, exemple « orage d'été ORD → LGA », météo à l'arrivée décochée par défaut | Montrer le classificateur ; éviter que des valeurs par défaut irréalistes soient utilisées sans le savoir |
+| 9 déc. | Vérification des chiffres de capture | 31,25 % = validation (Jalon 2) ; 31,93 % = test du modèle du Jalon 2 ; 31,5 % = test du modèle réentraîné et déployé le 23 nov. ; le 31,17 % de l'ancien `bilan_contrat.csv` venait d'une exécution plus ancienne (fichier mis à jour) |
 
 ## Seuils et critères Go / No-Go
 
@@ -32,15 +44,15 @@ Réglages (recherche aléatoire du Jalon 2, section 25) : loss = absolute_error,
 |---|---|---|---|
 | MAE sur le test | ≤ 23,1 min (contrat) | 21,48 min | Go |
 | Gain vs modèle naïf | ≥ 10 % | 17,5 % | Go |
-| Tests de l'API | 25 / 25 | 25 / 25 | Go |
+| Tests de l'API | 32 / 32 | 32 / 32 (9 déc.) | Go |
 | Temps de prédiction | < 1 s par requête | 0,08 à 0,2 s (1re requête dans Docker : 2,4 s) | Go |
-| Capture des retards ≥ 60 min | ≥ 36 % | 31,5 % | À améliorer (pas bloquant pour un prototype) |
+| Capture des retards ≥ 60 min | ≥ 36 % | 31,5 % (régression) → 35,0 % sur le test avec le classificateur (36,05 % en validation) | Amélioré, cible presque atteinte (pas bloquant pour un prototype) |
 
 ## ✅ Checklist de validation
 
 | | Critère | Preuve |
 |---|---|---|
-| ✅ | L'API répond à /health, /ready, /predict | Testé en local (uvicorn) et dans Docker (`predivol-api:v1`) ; /health et /ready : 200 ; /predict : 200, ATL→LGA Delta soir → 4,7 min (−16,8 à 47,7), risque modéré |
+| ✅ | L'API répond à /health, /ready, /predict | Testé en local (uvicorn) et dans Docker (`predivol-api:v1`) ; /health et /ready : 200 ; /predict : 200, ATL→LGA Delta soir → −4,4 min (−20,2 à 24,5), risque faible (corrigé le 9 déc. : l'ancienne valeur de 4,7 min ne correspondait pas au modèle) |
 | ✅ | Tous les tests passent | `pytest` : 25 / 25 — 6 tests des endpoints (`test_api.py`) et 19 tests des prédictions (`test_predictions.py`) |
 | ✅ | Temps de réponse acceptable | `duree_ms` : 77,8 ms dans Docker et environ 200 ms en local après la 1re requête (1re requête : 0,8 à 2,4 s, chargement) ; test `test_latence` : < 1 s |
 | ✅ | Erreurs gérées proprement | 422 si données invalides (Pydantic, test `test_predict_invalide`) ; 503 si modèle non chargé (/ready, /predict) ; 500 avec message si la prédiction échoue ; erreurs écrites dans les logs |
@@ -59,6 +71,7 @@ Réglages (recherche aléatoire du Jalon 2, section 25) : loss = absolute_error,
 
 ## À faire ensuite
 
-- Montrer en classe : sérialisation, structure, API dans Docker
+- Montrer en classe : sérialisation, structure, API dans Docker, interface /ui avec SHAP
+- Entraîner le classificateur sur tous les vols des jours d'entraînement (4,7 M) avec plus de mémoire, pour atteindre 36 % sur le test
 - Pousser l'image dans un registre (Docker Hub) puis déployer (Google Cloud Run)
 - Alléger le fichier du modèle et suivre les prédictions (logs, latence)

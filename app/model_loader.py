@@ -1,6 +1,10 @@
 """Chargement du modèle PrédiVol sérialisé avec MLflow."""
 import os
 
+import json
+from pathlib import Path
+
+import joblib
 import mlflow.pyfunc
 from dotenv import load_dotenv
 
@@ -32,3 +36,21 @@ def infos_modele() -> dict:
         return {}
     meta = _modele.metadata
     return {"source": MODEL_URI, "run_id": meta.run_id, "description": meta.metadata or {}}
+
+# ----- Classificateur des gros retards (≥ 60 min), ajouté au Jalon 3 -----
+CLASSIF_DIR = Path(os.getenv("CLASSIF_DIR", "models/classif_gros_retards"))
+_classif, _classif_info = None, {}
+
+
+def charger_classificateur():
+    """Charge le classificateur s'il est présent (sinon l'API marche sans lui)."""
+    global _classif, _classif_info
+    fichier = CLASSIF_DIR / "classificateur.joblib"
+    if fichier.exists():
+        _classif = joblib.load(fichier)
+        _classif_info = json.loads((CLASSIF_DIR / "info.json").read_text(encoding="utf-8"))
+    return _classif
+
+
+def obtenir_classificateur():
+    return _classif, _classif_info

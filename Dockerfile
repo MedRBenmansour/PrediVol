@@ -4,7 +4,8 @@ FROM python:3.13-slim
 # Pas de fichiers .pyc, logs affichés tout de suite
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    MLFLOW_DISABLE_AGENT_HINT=1
+    MLFLOW_DISABLE_AGENT_HINT=1 \
+    GRADIO_ANALYTICS_ENABLED=False
 
 # Répertoire de travail dans le conteneur
 WORKDIR /app
