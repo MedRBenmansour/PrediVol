@@ -56,7 +56,7 @@ Réglages (recherche aléatoire du Jalon 2, section 25) : loss = absolute_error,
 | ✅ | Tous les tests passent | `pytest` : 25 / 25 — 6 tests des endpoints (`test_api.py`) et 19 tests des prédictions (`test_predictions.py`) |
 | ✅ | Temps de réponse acceptable | `duree_ms` : 77,8 ms dans Docker et environ 200 ms en local après la 1re requête (1re requête : 0,8 à 2,4 s, chargement) ; test `test_latence` : < 1 s |
 | ✅ | Erreurs gérées proprement | 422 si données invalides (Pydantic, test `test_predict_invalide`) ; 503 si modèle non chargé (/ready, /predict) ; 500 avec message si la prédiction échoue ; erreurs écrites dans les logs |
-| ✅ | README testé par quelqu'un d'autre | 25 nov. : Mohamed a suivi le README sur son propre poste Windows (venv, tests, API, Docker), sans aide de l'auteure. Ajouts faits au README après ce test : installer Python 3.13 s'il manque, démarrer Docker Desktop avant `docker build`, `/` renvoie 404 (utiliser /docs), `--env-file .env` facultatif |
+| ✅ | README testé par quelqu'un d'autre | 25 nov. : Mariem a suivi le README sur son propre poste Windows (venv, tests, API, Docker), sans aide de l'auteur. Ajouts faits au README après ce test : installer Python 3.13 s'il manque, démarrer Docker Desktop avant `docker build`, `/` renvoie 404 (utiliser /docs), `--env-file .env` facultatif |
 
 ## Risques du déploiement et mesures
 
